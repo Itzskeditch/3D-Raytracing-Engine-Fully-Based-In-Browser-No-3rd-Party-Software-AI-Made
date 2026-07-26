@@ -1,0 +1,1164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#05070c" />
+  <title>GPU Path Tracing Engine</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --panel: rgba(11, 16, 27, 0.82);
+      --panel-border: rgba(255, 255, 255, 0.12);
+      --text: #f4f7ff;
+      --muted: #9aa8bd;
+      --accent: #66d9ff;
+      --accent-2: #8a7dff;
+      --danger: #ff6d7a;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: #03050a;
+      color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background:
+        radial-gradient(circle at 20% 10%, rgba(84, 122, 255, 0.13), transparent 34%),
+        radial-gradient(circle at 85% 30%, rgba(0, 208, 255, 0.10), transparent 28%);
+      z-index: 0;
+    }
+
+    #viewport {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      outline: none;
+      cursor: crosshair;
+      z-index: 1;
+    }
+
+    .hud {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    .brand {
+      position: absolute;
+      top: 20px;
+      left: 22px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      text-shadow: 0 2px 18px rgba(0, 0, 0, 0.65);
+    }
+
+    .brand-mark {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      background:
+        linear-gradient(135deg, rgba(102, 217, 255, 0.98), rgba(138, 125, 255, 0.98));
+      box-shadow: 0 8px 28px rgba(72, 170, 255, 0.35);
+      display: grid;
+      place-items: center;
+      color: #041019;
+      font-weight: 900;
+      letter-spacing: -1px;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 15px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+    }
+
+    .brand p {
+      margin: 3px 0 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .panel {
+      pointer-events: auto;
+      position: absolute;
+      top: 20px;
+      right: 20px;
+      width: min(340px, calc(100vw - 40px));
+      max-height: calc(100vh - 40px);
+      overflow: auto;
+      padding: 16px;
+      border: 1px solid var(--panel-border);
+      border-radius: 18px;
+      background: var(--panel);
+      backdrop-filter: blur(20px) saturate(135%);
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.46);
+    }
+
+    .panel::-webkit-scrollbar { width: 8px; }
+    .panel::-webkit-scrollbar-thumb { background: rgba(255,255,255,.14); border-radius: 10px; }
+
+    .panel-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .panel-title strong { font-size: 14px; }
+    .badge {
+      padding: 5px 8px;
+      border: 1px solid rgba(102, 217, 255, .25);
+      border-radius: 999px;
+      background: rgba(102, 217, 255, .08);
+      color: var(--accent);
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: .09em;
+      text-transform: uppercase;
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .stat {
+      min-width: 0;
+      padding: 10px;
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius: 12px;
+      background: rgba(255,255,255,.035);
+    }
+
+    .stat span {
+      display: block;
+      color: var(--muted);
+      font-size: 9px;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+    }
+
+    .stat b {
+      display: block;
+      margin-top: 4px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 13px;
+    }
+
+    .section {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid rgba(255,255,255,.08);
+    }
+
+    .section h2 {
+      margin: 0 0 11px;
+      font-size: 11px;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+      color: #dce6f5;
+    }
+
+    .control { margin: 11px 0; }
+    .control-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 7px;
+      font-size: 12px;
+    }
+
+    .control-row label { color: #dce6f5; }
+    .control-row output { color: var(--accent); font-variant-numeric: tabular-nums; }
+
+    select, button, input[type="range"] { width: 100%; }
+
+    select, button {
+      min-height: 38px;
+      border: 1px solid rgba(255,255,255,.11);
+      border-radius: 11px;
+      background: rgba(255,255,255,.055);
+      color: var(--text);
+      font: inherit;
+    }
+
+    select { padding: 0 10px; }
+
+    input[type="range"] {
+      appearance: none;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(255,255,255,.12);
+      outline: none;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      box-shadow: 0 0 0 4px rgba(102,217,255,.12);
+      cursor: pointer;
+    }
+
+    .button-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    button {
+      padding: 0 12px;
+      cursor: pointer;
+      transition: transform .15s ease, border-color .15s ease, background .15s ease;
+    }
+
+    button:hover {
+      transform: translateY(-1px);
+      border-color: rgba(102,217,255,.38);
+      background: rgba(102,217,255,.09);
+    }
+
+    button.primary {
+      border-color: rgba(102,217,255,.36);
+      background: linear-gradient(135deg, rgba(102,217,255,.20), rgba(138,125,255,.18));
+    }
+
+    .help {
+      position: absolute;
+      left: 22px;
+      bottom: 20px;
+      max-width: min(620px, calc(100vw - 44px));
+      padding: 10px 12px;
+      border: 1px solid rgba(255,255,255,.09);
+      border-radius: 12px;
+      background: rgba(7, 10, 18, .58);
+      backdrop-filter: blur(12px);
+      color: #b7c3d5;
+      font-size: 11px;
+      line-height: 1.55;
+    }
+
+    .help b { color: #fff; }
+
+    .center-message {
+      position: absolute;
+      inset: 0;
+      display: none;
+      place-items: center;
+      padding: 24px;
+      background: rgba(3,5,10,.82);
+      pointer-events: auto;
+    }
+
+    .message-card {
+      max-width: 620px;
+      padding: 24px;
+      border: 1px solid rgba(255,255,255,.12);
+      border-radius: 18px;
+      background: rgba(13,18,30,.94);
+      box-shadow: 0 30px 90px rgba(0,0,0,.5);
+    }
+
+    .message-card h2 { margin-top: 0; }
+    .message-card p { color: #b7c3d5; line-height: 1.65; }
+    .message-card code { color: #8fe6ff; }
+
+    @media (max-width: 760px) {
+      .brand p, .help { display: none; }
+      .panel { top: auto; bottom: 12px; right: 12px; width: calc(100vw - 24px); max-height: 50vh; }
+      .brand { top: 12px; left: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="viewport" tabindex="0" aria-label="WebGPU ray-traced viewport"></canvas>
+
+  <div class="hud">
+    <div class="brand">
+      <div class="brand-mark">RT</div>
+      <div>
+        <h1>Nova Path Tracer</h1>
+        <p>Local WebGPU progressive ray-tracing engine</p>
+      </div>
+    </div>
+
+    <aside class="panel">
+      <div class="panel-title">
+        <strong>Renderer Controls</strong>
+        <span class="badge" id="statusBadge">Initializing</span>
+      </div>
+
+      <div class="stats">
+        <div class="stat"><span>FPS</span><b id="fps">0</b></div>
+        <div class="stat"><span>Samples</span><b id="samples">0</b></div>
+        <div class="stat"><span>Resolution</span><b id="resolution">0×0</b></div>
+      </div>
+
+      <div class="section">
+        <h2>Quality</h2>
+        <div class="control">
+          <div class="control-row"><label for="quality">Render preset</label></div>
+          <select id="quality">
+            <option value="0.5">Performance — 50%</option>
+            <option value="0.75" selected>High — 75%</option>
+            <option value="1">Ultra — 100%</option>
+          </select>
+        </div>
+        <div class="control">
+          <div class="control-row"><label for="spp">Samples per frame</label><output id="sppValue">2</output></div>
+          <input id="spp" type="range" min="1" max="8" value="2" step="1" />
+        </div>
+        <div class="control">
+          <div class="control-row"><label for="bounces">Ray bounces</label><output id="bouncesValue">6</output></div>
+          <input id="bounces" type="range" min="2" max="10" value="6" step="1" />
+        </div>
+        <div class="control">
+          <div class="control-row"><label for="exposure">Exposure</label><output id="exposureValue">1.00</output></div>
+          <input id="exposure" type="range" min="0.25" max="3" value="1" step="0.05" />
+        </div>
+      </div>
+
+      <div class="section">
+        <h2>Camera</h2>
+        <div class="control">
+          <div class="control-row"><label for="fov">Field of view</label><output id="fovValue">55°</output></div>
+          <input id="fov" type="range" min="30" max="95" value="55" step="1" />
+        </div>
+        <div class="control">
+          <div class="control-row"><label for="aperture">Aperture</label><output id="apertureValue">0.030</output></div>
+          <input id="aperture" type="range" min="0" max="0.15" value="0.03" step="0.005" />
+        </div>
+        <div class="control">
+          <div class="control-row"><label for="focus">Focus distance</label><output id="focusValue">10.0</output></div>
+          <input id="focus" type="range" min="1" max="25" value="10" step="0.25" />
+        </div>
+      </div>
+
+      <div class="section">
+        <h2>Actions</h2>
+        <div class="button-grid">
+          <button class="primary" id="pause">Pause</button>
+          <button id="reset">Reset samples</button>
+          <button id="cameraReset">Reset camera</button>
+          <button id="screenshot">Screenshot</button>
+        </div>
+      </div>
+
+      <div class="section">
+        <h2>Device</h2>
+        <div class="control-row"><label>GPU</label><output id="gpuName">Detecting…</output></div>
+        <div class="control-row"><label>Backend</label><output>WebGPU + WGSL</output></div>
+      </div>
+    </aside>
+
+    <div class="help">
+      <b>Click the viewport</b> to capture the mouse · <b>WASD</b> move · <b>Q/E</b> down/up · <b>Shift</b> sprint · <b>Esc</b> release mouse.<br />
+      The image progressively becomes cleaner while the camera remains still.
+    </div>
+
+    <div class="center-message" id="errorOverlay">
+      <div class="message-card">
+        <h2>WebGPU is unavailable</h2>
+        <p id="errorText"></p>
+        <p>Use a current version of Chrome or Microsoft Edge with hardware acceleration enabled. For the most reliable local launch, open a terminal in this file’s folder and run <code>python -m http.server 8000</code>, then visit <code>http://localhost:8000</code>.</p>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    const canvas = document.getElementById('viewport');
+    const ui = {
+      fps: document.getElementById('fps'),
+      samples: document.getElementById('samples'),
+      resolution: document.getElementById('resolution'),
+      statusBadge: document.getElementById('statusBadge'),
+      gpuName: document.getElementById('gpuName'),
+      quality: document.getElementById('quality'),
+      spp: document.getElementById('spp'),
+      bounces: document.getElementById('bounces'),
+      exposure: document.getElementById('exposure'),
+      fov: document.getElementById('fov'),
+      aperture: document.getElementById('aperture'),
+      focus: document.getElementById('focus'),
+      pause: document.getElementById('pause'),
+      reset: document.getElementById('reset'),
+      cameraReset: document.getElementById('cameraReset'),
+      screenshot: document.getElementById('screenshot'),
+      errorOverlay: document.getElementById('errorOverlay'),
+      errorText: document.getElementById('errorText'),
+      sppValue: document.getElementById('sppValue'),
+      bouncesValue: document.getElementById('bouncesValue'),
+      exposureValue: document.getElementById('exposureValue'),
+      fovValue: document.getElementById('fovValue'),
+      apertureValue: document.getElementById('apertureValue'),
+      focusValue: document.getElementById('focusValue')
+    };
+
+    const computeShader = /* wgsl */ `
+      const PI: f32 = 3.14159265359;
+      const EPSILON: f32 = 0.0015;
+      const INF: f32 = 1e30;
+
+      struct Params {
+        resolution: vec2<f32>,
+        frame: u32,
+        spp: u32,
+        cameraPos: vec4<f32>,
+        cameraForward: vec4<f32>,
+        cameraRight: vec4<f32>,
+        cameraUp: vec4<f32>,
+        settings: vec4<f32>,
+        render: vec4<u32>,
+      };
+
+      struct Ray {
+        origin: vec3<f32>,
+        direction: vec3<f32>,
+      };
+
+      struct Hit {
+        t: f32,
+        position: vec3<f32>,
+        normal: vec3<f32>,
+        material: u32,
+      };
+
+      struct Material {
+        albedo: vec3<f32>,
+        emission: vec3<f32>,
+        roughness: f32,
+        metallic: f32,
+        transmission: f32,
+        ior: f32,
+      };
+
+      @group(0) @binding(0) var outputTexture: texture_storage_2d<rgba8unorm, write>;
+      @group(0) @binding(1) var<storage, read_write> accumulation: array<vec4<f32>>;
+      @group(0) @binding(2) var<uniform> params: Params;
+
+      fn hash(value: u32) -> u32 {
+        var x = value;
+        x = ((x >> 16u) ^ x) * 0x45d9f3bu;
+        x = ((x >> 16u) ^ x) * 0x45d9f3bu;
+        return (x >> 16u) ^ x;
+      }
+
+      fn random(seed: ptr<function, u32>) -> f32 {
+        *seed = hash(*seed + 0x9e3779b9u);
+        return f32(*seed) / 4294967296.0;
+      }
+
+      fn randomInUnitDisk(seed: ptr<function, u32>) -> vec2<f32> {
+        let radius = sqrt(random(seed));
+        let angle = 2.0 * PI * random(seed);
+        return vec2<f32>(cos(angle), sin(angle)) * radius;
+      }
+
+      fn basis(normal: vec3<f32>) -> mat3x3<f32> {
+        let helper = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(normal.y) > 0.95);
+        let tangent = normalize(cross(helper, normal));
+        let bitangent = cross(normal, tangent);
+        return mat3x3<f32>(tangent, bitangent, normal);
+      }
+
+      fn cosineHemisphere(normal: vec3<f32>, seed: ptr<function, u32>) -> vec3<f32> {
+        let u1 = random(seed);
+        let u2 = random(seed);
+        let r = sqrt(u1);
+        let phi = 2.0 * PI * u2;
+        let local = vec3<f32>(r * cos(phi), r * sin(phi), sqrt(max(0.0, 1.0 - u1)));
+        return normalize(basis(normal) * local);
+      }
+
+      fn getMaterial(id: u32) -> Material {
+        if (id == 0u) {
+          return Material(vec3<f32>(0.72, 0.74, 0.78), vec3<f32>(0.0), 0.75, 0.0, 0.0, 1.5);
+        }
+        if (id == 1u) {
+          return Material(vec3<f32>(0.74, 0.055, 0.04), vec3<f32>(0.0), 0.82, 0.0, 0.0, 1.5);
+        }
+        if (id == 2u) {
+          return Material(vec3<f32>(0.055, 0.46, 0.13), vec3<f32>(0.0), 0.80, 0.0, 0.0, 1.5);
+        }
+        if (id == 3u) {
+          return Material(vec3<f32>(0.92, 0.94, 0.98), vec3<f32>(0.0), 0.08, 1.0, 0.0, 1.5);
+        }
+        if (id == 4u) {
+          return Material(vec3<f32>(0.96, 0.98, 1.0), vec3<f32>(0.0), 0.02, 0.0, 1.0, 1.50);
+        }
+        if (id == 5u) {
+          return Material(vec3<f32>(0.04, 0.20, 0.85), vec3<f32>(0.0), 0.34, 0.1, 0.0, 1.5);
+        }
+        if (id == 6u) {
+          return Material(vec3<f32>(0.94, 0.60, 0.12), vec3<f32>(0.0), 0.22, 0.82, 0.0, 1.5);
+        }
+        return Material(vec3<f32>(1.0), vec3<f32>(18.0, 16.2, 12.6), 0.0, 0.0, 0.0, 1.0);
+      }
+
+      fn missHit() -> Hit {
+        return Hit(INF, vec3<f32>(0.0), vec3<f32>(0.0), 0u);
+      }
+
+      fn sphereHit(ray: Ray, center: vec3<f32>, radius: f32, material: u32) -> Hit {
+        let oc = ray.origin - center;
+        let halfB = dot(oc, ray.direction);
+        let c = dot(oc, oc) - radius * radius;
+        let discriminant = halfB * halfB - c;
+        if (discriminant < 0.0) { return missHit(); }
+        let root = sqrt(discriminant);
+        var t = -halfB - root;
+        if (t < EPSILON) { t = -halfB + root; }
+        if (t < EPSILON) { return missHit(); }
+        let p = ray.origin + ray.direction * t;
+        return Hit(t, p, normalize(p - center), material);
+      }
+
+      fn boxHit(ray: Ray, boxMin: vec3<f32>, boxMax: vec3<f32>, material: u32) -> Hit {
+        let invD = 1.0 / ray.direction;
+        let t0 = (boxMin - ray.origin) * invD;
+        let t1 = (boxMax - ray.origin) * invD;
+        let tSmall = min(t0, t1);
+        let tBig = max(t0, t1);
+        let tNear = max(max(tSmall.x, tSmall.y), tSmall.z);
+        let tFar = min(min(tBig.x, tBig.y), tBig.z);
+        if (tFar < max(tNear, EPSILON)) { return missHit(); }
+        let t = select(tFar, tNear, tNear > EPSILON);
+        let p = ray.origin + ray.direction * t;
+        let c = (boxMin + boxMax) * 0.5;
+        let e = (boxMax - boxMin) * 0.5;
+        let local = (p - c) / e;
+        let a = abs(local);
+        var n = vec3<f32>(0.0);
+        if (a.x > a.y && a.x > a.z) {
+          n = vec3<f32>(sign(local.x), 0.0, 0.0);
+        } else if (a.y > a.z) {
+          n = vec3<f32>(0.0, sign(local.y), 0.0);
+        } else {
+          n = vec3<f32>(0.0, 0.0, sign(local.z));
+        }
+        return Hit(t, p, n, material);
+      }
+
+      fn rectYHit(ray: Ray, y: f32, minXZ: vec2<f32>, maxXZ: vec2<f32>, normal: vec3<f32>, material: u32) -> Hit {
+        if (abs(ray.direction.y) < 1e-6) { return missHit(); }
+        let t = (y - ray.origin.y) / ray.direction.y;
+        if (t < EPSILON) { return missHit(); }
+        let p = ray.origin + ray.direction * t;
+        if (p.x < minXZ.x || p.x > maxXZ.x || p.z < minXZ.y || p.z > maxXZ.y) { return missHit(); }
+        return Hit(t, p, normal, material);
+      }
+
+      fn rectZHit(ray: Ray, z: f32, minXY: vec2<f32>, maxXY: vec2<f32>, normal: vec3<f32>, material: u32) -> Hit {
+        if (abs(ray.direction.z) < 1e-6) { return missHit(); }
+        let t = (z - ray.origin.z) / ray.direction.z;
+        if (t < EPSILON) { return missHit(); }
+        let p = ray.origin + ray.direction * t;
+        if (p.x < minXY.x || p.x > maxXY.x || p.y < minXY.y || p.y > maxXY.y) { return missHit(); }
+        return Hit(t, p, normal, material);
+      }
+
+      fn rectXHit(ray: Ray, x: f32, minYZ: vec2<f32>, maxYZ: vec2<f32>, normal: vec3<f32>, material: u32) -> Hit {
+        if (abs(ray.direction.x) < 1e-6) { return missHit(); }
+        let t = (x - ray.origin.x) / ray.direction.x;
+        if (t < EPSILON) { return missHit(); }
+        let p = ray.origin + ray.direction * t;
+        if (p.y < minYZ.x || p.y > maxYZ.x || p.z < minYZ.y || p.z > maxYZ.y) { return missHit(); }
+        return Hit(t, p, normal, material);
+      }
+
+      fn closer(a: Hit, b: Hit) -> Hit {
+        if (b.t < a.t) { return b; }
+        return a;
+      }
+
+      fn traceScene(ray: Ray) -> Hit {
+        var hit = missHit();
+
+        hit = closer(hit, rectYHit(ray, 0.0, vec2<f32>(-6.0, -10.0), vec2<f32>(6.0, 4.0), vec3<f32>(0.0, 1.0, 0.0), 0u));
+        hit = closer(hit, rectYHit(ray, 6.0, vec2<f32>(-6.0, -10.0), vec2<f32>(6.0, 4.0), vec3<f32>(0.0, -1.0, 0.0), 0u));
+        hit = closer(hit, rectZHit(ray, -10.0, vec2<f32>(-6.0, 0.0), vec2<f32>(6.0, 6.0), vec3<f32>(0.0, 0.0, 1.0), 0u));
+        hit = closer(hit, rectXHit(ray, -6.0, vec2<f32>(0.0, -10.0), vec2<f32>(6.0, 4.0), vec3<f32>(1.0, 0.0, 0.0), 1u));
+        hit = closer(hit, rectXHit(ray, 6.0, vec2<f32>(0.0, -10.0), vec2<f32>(6.0, 4.0), vec3<f32>(-1.0, 0.0, 0.0), 2u));
+
+        hit = closer(hit, rectYHit(ray, 5.96, vec2<f32>(-1.65, -5.5), vec2<f32>(1.65, -2.1), vec3<f32>(0.0, -1.0, 0.0), 7u));
+
+        hit = closer(hit, sphereHit(ray, vec3<f32>(-2.35, 1.45, -4.1), 1.45, 3u));
+        hit = closer(hit, sphereHit(ray, vec3<f32>(1.95, 1.35, -5.0), 1.35, 4u));
+        hit = closer(hit, sphereHit(ray, vec3<f32>(0.3, 0.8, -8.0), 0.8, 5u));
+        hit = closer(hit, sphereHit(ray, vec3<f32>(3.7, 0.62, -2.0), 0.62, 6u));
+        hit = closer(hit, boxHit(ray, vec3<f32>(-0.95, 0.0, -1.5), vec3<f32>(0.95, 1.75, 0.4), 6u));
+
+        return hit;
+      }
+
+      fn schlick(cosine: f32, etaI: f32, etaT: f32) -> f32 {
+        var r0 = (etaI - etaT) / (etaI + etaT);
+        r0 = r0 * r0;
+        return r0 + (1.0 - r0) * pow(1.0 - cosine, 5.0);
+      }
+
+      fn sampleDirectLight(hit: Hit, material: Material, normal: vec3<f32>, seed: ptr<function, u32>) -> vec3<f32> {
+        let lightPosition = vec3<f32>(mix(-1.65, 1.65, random(seed)), 5.94, mix(-5.5, -2.1, random(seed)));
+        let toLight = lightPosition - hit.position;
+        let distanceSquared = dot(toLight, toLight);
+        let distance = sqrt(distanceSquared);
+        let lightDirection = toLight / distance;
+        let nDotL = max(dot(normal, lightDirection), 0.0);
+        let lightCosine = max(dot(vec3<f32>(0.0, -1.0, 0.0), -lightDirection), 0.0);
+        if (nDotL <= 0.0 || lightCosine <= 0.0) { return vec3<f32>(0.0); }
+
+        let shadowRay = Ray(hit.position + normal * EPSILON * 2.0, lightDirection);
+        let blocker = traceScene(shadowRay);
+        if (blocker.t < distance - 0.01 && blocker.material != 7u) { return vec3<f32>(0.0); }
+
+        let lightArea = 3.3 * 3.4;
+        let geometry = nDotL * lightCosine * lightArea / max(distanceSquared, 0.001);
+        let diffuseWeight = (1.0 - material.metallic) * (1.0 - material.transmission);
+        return vec3<f32>(18.0, 16.2, 12.6) * material.albedo * diffuseWeight * geometry / PI;
+      }
+
+      fn environment(direction: vec3<f32>) -> vec3<f32> {
+        let t = clamp(direction.y * 0.5 + 0.5, 0.0, 1.0);
+        let horizon = vec3<f32>(0.025, 0.035, 0.060);
+        let zenith = vec3<f32>(0.010, 0.016, 0.035);
+        return mix(horizon, zenith, t);
+      }
+
+      fn pathTrace(primaryRay: Ray, seed: ptr<function, u32>) -> vec3<f32> {
+        var ray = primaryRay;
+        var radiance = vec3<f32>(0.0);
+        var throughput = vec3<f32>(1.0);
+
+        for (var bounce = 0u; bounce < params.render.x; bounce = bounce + 1u) {
+          let hit = traceScene(ray);
+          if (hit.t >= INF * 0.5) {
+            radiance += throughput * environment(ray.direction);
+            break;
+          }
+
+          let material = getMaterial(hit.material);
+          if (hit.material == 7u) {
+            radiance += throughput * material.emission;
+            break;
+          }
+
+          let frontFace = dot(ray.direction, hit.normal) < 0.0;
+          let normal = select(-hit.normal, hit.normal, frontFace);
+
+          if (material.transmission < 0.5) {
+            radiance += throughput * sampleDirectLight(hit, material, normal, seed);
+          }
+
+          if (material.transmission > 0.5) {
+            let etaI = select(material.ior, 1.0, frontFace);
+            let etaT = select(1.0, material.ior, frontFace);
+            let eta = etaI / etaT;
+            let cosTheta = min(dot(-ray.direction, normal), 1.0);
+            let sinTheta = sqrt(max(0.0, 1.0 - cosTheta * cosTheta));
+            let cannotRefract = eta * sinTheta > 1.0;
+            let reflectChance = schlick(cosTheta, etaI, etaT);
+            var newDirection: vec3<f32>;
+            if (cannotRefract || random(seed) < reflectChance) {
+              newDirection = reflect(ray.direction, normal);
+            } else {
+              newDirection = refract(ray.direction, normal, eta);
+            }
+            throughput *= material.albedo;
+            ray = Ray(hit.position + newDirection * EPSILON * 3.0, normalize(newDirection));
+          } else if (material.metallic > 0.5) {
+            let reflected = reflect(ray.direction, normal);
+            let roughDirection = cosineHemisphere(normal, seed);
+            let newDirection = normalize(mix(reflected, roughDirection, material.roughness * material.roughness));
+            if (dot(newDirection, normal) <= 0.0) { break; }
+            throughput *= material.albedo;
+            ray = Ray(hit.position + normal * EPSILON * 2.0, newDirection);
+          } else {
+            let newDirection = cosineHemisphere(normal, seed);
+            throughput *= material.albedo;
+            ray = Ray(hit.position + normal * EPSILON * 2.0, newDirection);
+          }
+
+          if (bounce >= 3u) {
+            let survive = clamp(max(max(throughput.x, throughput.y), throughput.z), 0.10, 0.96);
+            if (random(seed) > survive) { break; }
+            throughput /= survive;
+          }
+        }
+        return radiance;
+      }
+
+      fn acesToneMap(color: vec3<f32>) -> vec3<f32> {
+        let a = 2.51;
+        let b = 0.03;
+        let c = 2.43;
+        let d = 0.59;
+        let e = 0.14;
+        return clamp((color * (a * color + b)) / (color * (c * color + d) + e), vec3<f32>(0.0), vec3<f32>(1.0));
+      }
+
+      @compute @workgroup_size(8, 8)
+      fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+        let width = u32(params.resolution.x);
+        let height = u32(params.resolution.y);
+        if (gid.x >= width || gid.y >= height) { return; }
+
+        let index = gid.y * width + gid.x;
+        var sampleSum = vec3<f32>(0.0);
+
+        for (var sampleIndex = 0u; sampleIndex < params.spp; sampleIndex = sampleIndex + 1u) {
+          var seed = hash(index ^ (params.frame * 9781u) ^ (sampleIndex * 6271u) ^ 0x68bc21ebu);
+          let jitter = vec2<f32>(random(&seed), random(&seed));
+          let pixel = (vec2<f32>(f32(gid.x), f32(gid.y)) + jitter) / params.resolution;
+          let ndc = pixel * 2.0 - 1.0;
+          let aspect = params.resolution.x / params.resolution.y;
+          var direction = normalize(
+            params.cameraForward.xyz +
+            params.cameraRight.xyz * ndc.x * aspect * params.settings.x -
+            params.cameraUp.xyz * ndc.y * params.settings.x
+          );
+
+          var origin = params.cameraPos.xyz;
+          if (params.settings.y > 0.0001) {
+            let lens = randomInUnitDisk(&seed) * params.settings.y;
+            let focusPoint = origin + direction * params.settings.z;
+            origin += params.cameraRight.xyz * lens.x + params.cameraUp.xyz * lens.y;
+            direction = normalize(focusPoint - origin);
+          }
+
+          sampleSum += pathTrace(Ray(origin, direction), &seed);
+        }
+
+        let sampleColor = sampleSum / f32(max(params.spp, 1u));
+        var total = sampleColor;
+        if (params.frame > 0u) {
+          total += accumulation[index].xyz;
+        }
+        accumulation[index] = vec4<f32>(total, 1.0);
+
+        let average = total / f32(params.frame + 1u);
+        let mapped = acesToneMap(average * params.settings.w);
+        let gammaCorrected = pow(mapped, vec3<f32>(1.0 / 2.2));
+        textureStore(outputTexture, vec2<i32>(gid.xy), vec4<f32>(gammaCorrected, 1.0));
+      }
+    `;
+
+    const renderShader = /* wgsl */ `
+      struct VertexOutput {
+        @builtin(position) position: vec4<f32>,
+        @location(0) uv: vec2<f32>,
+      };
+
+      @vertex
+      fn vsMain(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
+        var positions = array<vec2<f32>, 3>(
+          vec2<f32>(-1.0, -3.0),
+          vec2<f32>(3.0, 1.0),
+          vec2<f32>(-1.0, 1.0)
+        );
+        var output: VertexOutput;
+        output.position = vec4<f32>(positions[vertexIndex], 0.0, 1.0);
+        output.uv = output.position.xy * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5);
+        return output;
+      }
+
+      @group(0) @binding(0) var renderedTexture: texture_2d<f32>;
+      @group(0) @binding(1) var renderedSampler: sampler;
+
+      @fragment
+      fn fsMain(input: VertexOutput) -> @location(0) vec4<f32> {
+        return textureSample(renderedTexture, renderedSampler, input.uv);
+      }
+    `;
+
+    const state = {
+      device: null,
+      context: null,
+      canvasFormat: null,
+      computePipeline: null,
+      renderPipeline: null,
+      uniformBuffer: null,
+      accumulationBuffer: null,
+      outputTexture: null,
+      computeBindGroup: null,
+      renderBindGroup: null,
+      sampler: null,
+      width: 0,
+      height: 0,
+      frame: 0,
+      paused: false,
+      lastTime: performance.now(),
+      fpsHistory: [],
+      lastStatsUpdate: 0,
+      camera: {
+        position: [0, 2.45, 8.2],
+        yaw: Math.PI,
+        pitch: -0.06,
+        fov: 55,
+        aperture: 0.03,
+        focusDistance: 10
+      },
+      keys: new Set(),
+      cameraDirty: true
+    };
+
+    const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+    const vec3 = {
+      add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]],
+      scale: (a, s) => [a[0] * s, a[1] * s, a[2] * s],
+      cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+      normalize: (a) => {
+        const length = Math.hypot(a[0], a[1], a[2]) || 1;
+        return [a[0] / length, a[1] / length, a[2] / length];
+      }
+    };
+
+    function cameraBasis() {
+      const cp = Math.cos(state.camera.pitch);
+      const forward = vec3.normalize([
+        Math.sin(state.camera.yaw) * cp,
+        Math.sin(state.camera.pitch),
+        Math.cos(state.camera.yaw) * cp
+      ]);
+      const worldUp = [0, 1, 0];
+      const right = vec3.normalize(vec3.cross(forward, worldUp));
+      const up = vec3.normalize(vec3.cross(right, forward));
+      return { forward, right, up };
+    }
+
+    function resetAccumulation() {
+      state.frame = 0;
+      ui.samples.textContent = '0';
+    }
+
+    function updateLabels() {
+      ui.sppValue.textContent = ui.spp.value;
+      ui.bouncesValue.textContent = ui.bounces.value;
+      ui.exposureValue.textContent = Number(ui.exposure.value).toFixed(2);
+      ui.fovValue.textContent = `${ui.fov.value}°`;
+      ui.apertureValue.textContent = Number(ui.aperture.value).toFixed(3);
+      ui.focusValue.textContent = Number(ui.focus.value).toFixed(1);
+    }
+
+    function attachUI() {
+      updateLabels();
+
+      const rerenderControls = [ui.spp, ui.bounces, ui.exposure, ui.fov, ui.aperture, ui.focus];
+      for (const control of rerenderControls) {
+        control.addEventListener('input', () => {
+          state.camera.fov = Number(ui.fov.value);
+          state.camera.aperture = Number(ui.aperture.value);
+          state.camera.focusDistance = Number(ui.focus.value);
+          updateLabels();
+          resetAccumulation();
+        });
+      }
+
+      ui.quality.addEventListener('change', () => resizeRenderer(true));
+      ui.reset.addEventListener('click', resetAccumulation);
+      ui.cameraReset.addEventListener('click', () => {
+        state.camera.position = [0, 2.45, 8.2];
+        state.camera.yaw = Math.PI;
+        state.camera.pitch = -0.06;
+        resetAccumulation();
+      });
+      ui.pause.addEventListener('click', () => {
+        state.paused = !state.paused;
+        ui.pause.textContent = state.paused ? 'Resume' : 'Pause';
+        ui.statusBadge.textContent = state.paused ? 'Paused' : 'Rendering';
+      });
+      ui.screenshot.addEventListener('click', () => {
+        const link = document.createElement('a');
+        link.download = `nova-pathtrace-${Date.now()}.png`;
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+      });
+
+      canvas.addEventListener('click', () => canvas.requestPointerLock?.());
+      document.addEventListener('pointerlockchange', () => {
+        canvas.style.cursor = document.pointerLockElement === canvas ? 'none' : 'crosshair';
+      });
+      document.addEventListener('mousemove', (event) => {
+        if (document.pointerLockElement !== canvas) return;
+        state.camera.yaw -= event.movementX * 0.0022;
+        state.camera.pitch = clamp(state.camera.pitch - event.movementY * 0.0022, -1.52, 1.52);
+        resetAccumulation();
+      });
+      window.addEventListener('keydown', (event) => state.keys.add(event.code));
+      window.addEventListener('keyup', (event) => state.keys.delete(event.code));
+      window.addEventListener('blur', () => state.keys.clear());
+      window.addEventListener('resize', () => resizeRenderer(false));
+    }
+
+    function updateCamera(deltaSeconds) {
+      if (state.keys.size === 0) return false;
+      const { forward, right } = cameraBasis();
+      const flatForward = vec3.normalize([forward[0], 0, forward[2]]);
+      const speed = (state.keys.has('ShiftLeft') || state.keys.has('ShiftRight') ? 7.5 : 3.2) * deltaSeconds;
+      let movement = [0, 0, 0];
+
+      if (state.keys.has('KeyW')) movement = vec3.add(movement, flatForward);
+      if (state.keys.has('KeyS')) movement = vec3.add(movement, vec3.scale(flatForward, -1));
+      if (state.keys.has('KeyD')) movement = vec3.add(movement, right);
+      if (state.keys.has('KeyA')) movement = vec3.add(movement, vec3.scale(right, -1));
+      if (state.keys.has('KeyE')) movement[1] += 1;
+      if (state.keys.has('KeyQ')) movement[1] -= 1;
+
+      if (Math.hypot(...movement) < 0.001) return false;
+      movement = vec3.scale(vec3.normalize(movement), speed);
+      state.camera.position = vec3.add(state.camera.position, movement);
+      return true;
+    }
+
+    function writeUniforms() {
+      const buffer = new ArrayBuffer(112);
+      const view = new DataView(buffer);
+      const { forward, right, up } = cameraBasis();
+
+      view.setFloat32(0, state.width, true);
+      view.setFloat32(4, state.height, true);
+      view.setUint32(8, state.frame >>> 0, true);
+      view.setUint32(12, Number(ui.spp.value) >>> 0, true);
+
+      const writeVec4 = (offset, values) => {
+        for (let i = 0; i < 4; i++) view.setFloat32(offset + i * 4, values[i] ?? 0, true);
+      };
+
+      writeVec4(16, [...state.camera.position, 0]);
+      writeVec4(32, [...forward, 0]);
+      writeVec4(48, [...right, 0]);
+      writeVec4(64, [...up, 0]);
+      writeVec4(80, [
+        Math.tan((state.camera.fov * Math.PI / 180) * 0.5),
+        state.camera.aperture,
+        state.camera.focusDistance,
+        Number(ui.exposure.value)
+      ]);
+      view.setUint32(96, Number(ui.bounces.value) >>> 0, true);
+      view.setUint32(100, 0, true);
+      view.setUint32(104, 0, true);
+      view.setUint32(108, 0, true);
+
+      state.device.queue.writeBuffer(state.uniformBuffer, 0, buffer);
+    }
+
+    function createRenderTargets() {
+      state.outputTexture?.destroy();
+      state.accumulationBuffer?.destroy();
+
+      state.outputTexture = state.device.createTexture({
+        label: 'Path tracer output',
+        size: [state.width, state.height],
+        format: 'rgba8unorm',
+        usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC
+      });
+
+      state.accumulationBuffer = state.device.createBuffer({
+        label: 'HDR accumulation buffer',
+        size: Math.max(16, state.width * state.height * 16),
+        usage: GPUBufferUsage.STORAGE
+      });
+
+      const outputView = state.outputTexture.createView();
+      state.computeBindGroup = state.device.createBindGroup({
+        layout: state.computePipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: outputView },
+          { binding: 1, resource: { buffer: state.accumulationBuffer } },
+          { binding: 2, resource: { buffer: state.uniformBuffer } }
+        ]
+      });
+
+      state.renderBindGroup = state.device.createBindGroup({
+        layout: state.renderPipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: outputView },
+          { binding: 1, resource: state.sampler }
+        ]
+      });
+
+      resetAccumulation();
+    }
+
+    function resizeRenderer(force = false) {
+      if (!state.device) return;
+      const scale = Number(ui.quality.value);
+      const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+      const maxPixels = 2560 * 1440;
+      let width = Math.max(2, Math.floor(canvas.clientWidth * pixelRatio * scale));
+      let height = Math.max(2, Math.floor(canvas.clientHeight * pixelRatio * scale));
+      const pixels = width * height;
+      if (pixels > maxPixels) {
+        const reduction = Math.sqrt(maxPixels / pixels);
+        width = Math.floor(width * reduction);
+        height = Math.floor(height * reduction);
+      }
+
+      if (!force && width === state.width && height === state.height) return;
+      state.width = width;
+      state.height = height;
+      canvas.width = width;
+      canvas.height = height;
+      ui.resolution.textContent = `${width}×${height}`;
+      createRenderTargets();
+    }
+
+    async function initialize() {
+      attachUI();
+
+      if (!navigator.gpu) {
+        throw new Error('This browser does not expose the WebGPU API.');
+      }
+
+      const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+      if (!adapter) {
+        throw new Error('No compatible high-performance GPU adapter was found.');
+      }
+
+      const device = await adapter.requestDevice();
+      device.lost.then((info) => {
+        ui.statusBadge.textContent = 'Device lost';
+        ui.errorText.textContent = `The GPU device was lost: ${info.message || info.reason}`;
+        ui.errorOverlay.style.display = 'grid';
+      });
+
+      state.device = device;
+      state.context = canvas.getContext('webgpu');
+      state.canvasFormat = navigator.gpu.getPreferredCanvasFormat();
+      state.context.configure({
+        device,
+        format: state.canvasFormat,
+        alphaMode: 'opaque'
+      });
+
+      const adapterInfo = adapter.info || {};
+      ui.gpuName.textContent = adapterInfo.description || adapterInfo.device || adapterInfo.vendor || 'High-performance adapter';
+
+      state.uniformBuffer = device.createBuffer({
+        label: 'Renderer uniforms',
+        size: 112,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
+      });
+
+      const computeModule = device.createShaderModule({ label: 'Path tracing WGSL', code: computeShader });
+      const renderModule = device.createShaderModule({ label: 'Presentation WGSL', code: renderShader });
+      const compilationReports = await Promise.all([
+        computeModule.getCompilationInfo(),
+        renderModule.getCompilationInfo()
+      ]);
+      const shaderErrors = compilationReports
+        .flatMap((report) => report.messages)
+        .filter((message) => message.type === 'error');
+      if (shaderErrors.length) {
+        throw new Error(shaderErrors.map((message) => `WGSL line ${message.lineNum}: ${message.message}`).join('\n'));
+      }
+
+      state.computePipeline = await device.createComputePipelineAsync({
+        label: 'Path tracing compute pipeline',
+        layout: 'auto',
+        compute: { module: computeModule, entryPoint: 'main' }
+      });
+
+      state.renderPipeline = await device.createRenderPipelineAsync({
+        label: 'Fullscreen presentation pipeline',
+        layout: 'auto',
+        vertex: { module: renderModule, entryPoint: 'vsMain' },
+        fragment: {
+          module: renderModule,
+          entryPoint: 'fsMain',
+          targets: [{ format: state.canvasFormat }]
+        },
+        primitive: { topology: 'triangle-list' }
+      });
+
+      state.sampler = device.createSampler({
+        magFilter: 'linear',
+        minFilter: 'linear'
+      });
+
+      resizeRenderer(true);
+      ui.statusBadge.textContent = 'Rendering';
+      requestAnimationFrame(renderFrame);
+    }
+
+    function renderFrame(time) {
+      const deltaSeconds = Math.min((time - state.lastTime) / 1000, 0.05);
+      state.lastTime = time;
+
+      if (updateCamera(deltaSeconds)) resetAccumulation();
+      writeUniforms();
+
+      const encoder = state.device.createCommandEncoder({ label: 'Frame encoder' });
+
+      if (!state.paused) {
+        const computePass = encoder.beginComputePass({ label: 'Path tracing pass' });
+        computePass.setPipeline(state.computePipeline);
+        computePass.setBindGroup(0, state.computeBindGroup);
+        computePass.dispatchWorkgroups(Math.ceil(state.width / 8), Math.ceil(state.height / 8));
+        computePass.end();
+      }
+
+      const colorView = state.context.getCurrentTexture().createView();
+      const renderPass = encoder.beginRenderPass({
+        label: 'Presentation pass',
+        colorAttachments: [{
+          view: colorView,
+          clearValue: { r: 0.005, g: 0.008, b: 0.015, a: 1 },
+          loadOp: 'clear',
+          storeOp: 'store'
+        }]
+      });
+      renderPass.setPipeline(state.renderPipeline);
+      renderPass.setBindGroup(0, state.renderBindGroup);
+      renderPass.draw(3);
+      renderPass.end();
+
+      state.device.queue.submit([encoder.finish()]);
+
+      if (!state.paused) state.frame++;
+      state.fpsHistory.push(1 / Math.max(deltaSeconds, 1e-4));
+      if (state.fpsHistory.length > 30) state.fpsHistory.shift();
+
+      if (time - state.lastStatsUpdate > 250) {
+        const fps = state.fpsHistory.reduce((sum, value) => sum + value, 0) / state.fpsHistory.length;
+        ui.fps.textContent = Number.isFinite(fps) ? fps.toFixed(0) : '0';
+        ui.samples.textContent = String(state.frame * Number(ui.spp.value));
+        state.lastStatsUpdate = time;
+      }
+
+      requestAnimationFrame(renderFrame);
+    }
+
+    initialize().catch((error) => {
+      console.error(error);
+      ui.statusBadge.textContent = 'Unavailable';
+      ui.errorText.textContent = error?.message || String(error);
+      ui.errorOverlay.style.display = 'grid';
+    });
+  </script>
+</body>
+</html>
